@@ -1,246 +1,128 @@
-# Jellyfin Profanity Filter AI Service
+# Jellyfin Profanity Filter AI Companion
 
-Docker container for the AI inference layer of the Jellyfin profanity filter plugin. This service handles real-time speech-to-text transcription and profanity detection using Whisper.cpp and Phi-2 LLM.
+Companion service for the **Jellyfin Profanity Filter** plugin. It exposes a small HTTP API that the Jellyfin plugin can call to classify subtitle cues.
 
-## Architecture Overview
+The Jellyfin plugin works on its own using its built-in word matcher. This service is **optional** and runs separately from Jellyfin (same machine, another machine, or a Docker container).
 
-```
-┌─────────────────┐     ┌─────────────────────────┐     ┌─────────────────┐
-│  Jellyfin       │────▶│  Profanity Filter AI    │◀───│  Audio Stream   │
-│  Plugin         │     │  Service (Docker)       │     │  from Playback  │
-└─────────────────┘     └─────────────────────────┘     └─────────────────┘
-                              │
-                              ▼
-                    ┌──────────────────────┐
-                    │  Whisper.cpp STT     │
-                    └──────────────────────┘
-                              │
-                              ▼
-                    ┌──────────────────────┐
-                    │  Phi-2 Profanity     │
-                    │  Classifier          │
-                    └──────────────────────┘
+## What it does
+
+- `POST /api/filter` — checks text for profanity and returns detected words/confidence
+- `GET /health` — health check
+- `GET /api/status` — basic status
+
+The plugin sends:
+
+```json
+{
+  "text": "the subtitle cue",
+  "confidenceThreshold": 0.5,
+  "model": "tinyllama"
+}
 ```
 
-## System Requirements
+The service returns:
 
-- **RAM**: Minimum 8GB (16GB recommended)
-- **CPU**: Modern multi-core processor with AVX2 support
-- **GPU** (Optional): NVIDIA GPU for accelerated inference
-- **Disk Space**: ~3GB for Phi-2 model, ~1.3GB for TinyLlama alternative
-
-## Quick Start with Docker
-
-### Step 1: Download the AI Model
-
-```bash
-# Create models directory
-mkdir -p models
-
-# Download Phi-2 model (~2GB)
-wget https://huggingface.co/microsoft/Phi-2/resolve/main/ggml-phi-2-f16.gguf \
-  -O models/ggml-phi-2-f16.gguf
-
-# OR download TinyLlama (~1.3GB) as alternative
-# wget https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/main/ggml-model-q4_k_m.gguf \
-#   -O models/ggml-model-q4_k_m.gguf
+```json
+{
+  "isProfane": true,
+  "confidence": 0.95,
+  "detectedWords": ["f#ck"],
+  "source": "local"
+}
 ```
 
-### Step 2: Build the Docker Image
-
-```bash
-docker build -t jellyfin-profanity-filter-ai .
-```
-
-### Step 3: Run the Container
+## Run with Docker (recommended)
 
 ```bash
 docker run -d \
   --name jellyfin-profanity-filter-ai \
-  --net host \
-  -v /path/to/models:/app/models:ro \
-  -e MODEL_PATH=/app/models/ggml-phi-2-f16.gguf \
-  -e MODEL_TYPE=phi-2 \
+  -p 5000:5000 \
   -e CONFIDENCE_THRESHOLD=0.5 \
-  -e AUDIO_CHUNK_SIZE=1000 \
-  jellyfin-profanity-filter-ai
+  --restart unless-stopped \
+  ghcr.io/scroftster/jellyfin-profanity-filter-ai:latest
 ```
 
-### Step 4: Get Container Logs
+Health check:
 
 ```bash
-docker logs -f jellyfin-profanity-filter-ai
+curl http://localhost:5000/health
 ```
 
-## Unraid Docker Setup
-
-### Create docker-compose.yml
-
-Create a file named `docker-compose.yml` in your Unraid share:
-
-```yaml
-version: '3'
-services:
-  jellyfin-profanity-filter-ai:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: jellyfin-profanity-filter-ai
-    network_mode: host
-    volumes:
-      - /path/to/models:/app/models:ro
-    environment:
-      - MODEL_PATH=/app/models/ggml-phi-2-f16.gguf
-      - MODEL_TYPE=phi-2
-      - CONFIDENCE_THRESHOLD=0.5
-      - AUDIO_CHUNK_SIZE=1000
-    restart_policy:
-      condition: on-failure
-      delay: 5s
-      max_attempts: 3
-      window: 120s
-```
-
-### Add to Unraid Docker
-
-1. Open Unraid Docker Manager
-2. Click "Add Container"
-3. Select image: `jellyfin-profanity-filter-ai` (or build from local Dockerfile)
-4. Configure volumes to mount your models directory
-5. Set environment variables as shown above
-6. Start the container
-
-## Configuration Options
-
-| Environment Variable | Default | Description |
-|---------------------|---------|-------------|
-| `MODEL_PATH` | `/app/models/ggml-phi-2-f16.gguf` | Path to GGUF model file |
-| `MODEL_TYPE` | `phi-2` | Model type: `phi-2` or `tinyllama` |
-| `CONFIDENCE_THRESHOLD` | `0.5` | Minimum confidence for profanity detection (0.1-1.0) |
-| `AUDIO_CHUNK_SIZE` | `1000` | Audio chunk size in milliseconds |
-| `N_BATCH` | `512` | Batch size for inference |
-| `N_THREADS` | `4` | Number of CPU threads to use |
-
-## API Endpoints
-
-Once running, the AI service exposes these endpoints:
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/transcode-hook` | POST | Handle transcoding events from Jellyfin |
-| `/api/filter-status` | GET | Get current filter status |
-| `/api/playback-control/pause` | POST | Pause playback |
-| `/api/playback-control/resume` | POST | Resume playback |
-
-### Example: Check Filter Status
+Test the filter:
 
 ```bash
-curl http://localhost:3000/api/filter-status
-```
-
-Response:
-```json
-{
-  "enabled": true,
-  "confidenceThreshold": 0.5,
-  "wordsCount": 8,
-  "isProcessing": false
-}
-```
-
-## API Request Examples
-
-### Pause Playback (when profanity detected)
-
-```bash
-curl -X POST http://localhost:3000/api/playback-control/pause \
+curl -X POST http://localhost:5000/api/filter \
   -H "Content-Type: application/json" \
-  -d '{
-    "sessionId": "12345",
-    "action": "pause"
-  }'
+  -d '{"text":"what the f#ck","confidenceThreshold":0.5}'
 ```
 
-### Resume Playback
+## Docker Compose
 
 ```bash
-curl -X POST http://localhost:3000/api/playback-control/resume \
-  -H "Content-Type: application/json" \
-  -d '{
-    "sessionId": "12345",
-    "action": "resume"
-  }'
+git clone https://github.com/scroftster/jellyfin-profanity-filter-ai.git
+cd jellyfin-profanity-filter-ai
+docker compose up -d
 ```
 
-## Model Options
+Or use the included `docker-compose.yml` directly.
 
-### Phi-2 (Recommended)
-- **Size**: ~2GB (f16 quantization)
-- **Quality**: High accuracy profanity detection
-- **Download**: https://huggingface.co/microsoft/Phi-2
+## Unraid install
 
-### TinyLlama (Lightweight Alternative)
-- **Size**: ~1.3GB (q4_k_m quantization)
-- **Quality**: Good for lower-end hardware
-- **Download**: https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0
+### Option A: Template URL (easy)
 
-## Troubleshooting
+1. In Unraid, open **Docker**.
+2. In the template dropdown area, add this template URL (Community Apps → "Template repositories" / or use "Add Container" with template URL depending on your setup):
 
-### Model Not Found Error
+   ```text
+   https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter-ai/main/unraid/jellyfin-profanity-filter-ai.xml
+   ```
+
+3. Set the port (default `5000`) and optional `API_KEY`.
+4. Apply/start the container.
+
+The template file in this repo is: `unraid/jellyfin-profanity-filter-ai.xml`.
+
+### Option B: Manual container
+
+- **Repository:** `ghcr.io/scroftster/jellyfin-profanity-filter-ai:latest`
+- **Network:** bridge
+- **Port:** `5000` TCP → `5000`
+- **Env vars (optional):**
+  - `CONFIDENCE_THRESHOLD=0.5`
+  - `API_KEY=` (if set, plugin must send it as `X-Api-Key`)
+  - `CUSTOM_WORDS=` (comma/newline separated; usually not needed because the plugin sends the user's words)
+
+## Connect Jellyfin plugin to this service
+
+In Jellyfin:
+
+1. Go to **Dashboard → Plugins → Profanity Filter**.
+2. Enable **Use the AI companion service**.
+3. Set **Base URL** to the service address, for example:
+   - same machine: `http://localhost:5000`
+   - Unraid/LAN: `http://YOUR-UNRAID-IP:5000`
+4. If you set `API_KEY` on the container, enter the same value in **API key**.
+5. Save.
+
+The plugin will POST to `http://<base-url>/api/filter`. If the companion is unavailable and "Fall back to local word matching" is enabled in the plugin, filtering still works using the plugin's built-in matcher.
+
+## Environment variables
+
+| Variable | Default | Description |
+|---|---:|---|
+| `PORT` | `5000` | Listen port |
+| `CONFIDENCE_THRESHOLD` | `0.5` | Default threshold when request omits it |
+| `API_KEY` | *(empty)* | Optional shared secret; expected in `X-Api-Key` header |
+| `CUSTOM_WORDS` | *(empty)* | Optional fallback word list (comma/newline separated) |
+
+## Local development
 
 ```bash
-# Verify model file exists
-ls -lh /path/to/models/ggml-phi-2-f16.gguf
-
-# Check container can see the file
-docker exec jellyfin-profanity-filter-ai ls -lh /app/models/
+npm install
+npm run build
+npm start
 ```
 
-### Out of Memory
+## Notes
 
-```bash
-# Reduce batch size in environment variables
-export N_BATCH=256
-
-# Or use smaller model quantization
-# Download q4_k_m instead of f16
-```
-
-### Slow Inference
-
-```bash
-# Increase CPU threads
-export N_THREADS=8
-
-# Enable GPU if available (requires additional setup)
-```
-
-## Updating the Model
-
-To update to a newer model version:
-
-```bash
-# Stop the container
-docker stop jellyfin-profanity-filter-ai
-
-# Download new model
-wget https://huggingface.co/microsoft/Phi-2/resolve/main/ggml-phi-2-q8_0.gguf \
-  -O models/ggml-phi-2-q8_0.gguf
-
-# Start container with new model
-docker start jellyfin-profanity-filter-ai
-```
-
-## Cleanup
-
-To remove the container and image:
-
-```bash
-docker stop jellyfin-profanity-filter-ai
-docker rm jellyfin-profanity-filter-ai
-docker rmi jellyfin-profanity-filter-ai
-```
-
-## License
-
-MIT License - See LICENSE file for details.
+This companion currently uses a fast local word/pattern matcher (including obfuscations and God-damn variants) and is designed as the API endpoint the Jellyfin plugin already supports. It can be extended later to run Whisper/LLM inference behind the same `/api/filter` contract.

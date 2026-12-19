@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>jellyfin-profanity-filter-ai</Name>
+  <Repository>ghcr.io/scroftster/jellyfin-profanity-filter-ai:latest</Repository>
+  <Registry>https://github.com/scroftster/jellyfin-profanity-filter-ai/pkgs/container/jellyfin-profanity-filter-ai</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/scroftster/jellyfin-profanity-filter-ai/issues</Support>
+  <Project>https://github.com/scroftster/jellyfin-profanity-filter-ai</Project>
+  <Overview>Companion AI/word-matching service for the Jellyfin Profanity Filter plugin. Exposes POST /api/filter for the plugin to check subtitle cues. Runs locally; no cloud dependency.</Overview>
+  <Category>MediaServer:Other Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:5000]/health</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/scroftster/jellyfin-profanity-filter-ai/main/unraid/jellyfin-profanity-filter-ai.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/jellyfin/jellyfin-ux/master/branding/SVG/icon-solid-black.svg</Icon>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Jellyfin Profanity Filter plugin installed in Jellyfin. In the plugin admin settings set AI companion URL to http://[UNRAID-IP]:5000 (or the container name if on the same Docker network) and enable the AI companion.</Requires>
+  <Config Name="Web/API Port" Target="5000" Default="5000" Mode="tcp" Description="HTTP port for /api/filter and /health." Type="Port" Display="always" Required="true" Mask="false">5000</Config>
+  <Config Name="PORT" Target="PORT" Default="5000" Mode="" Description="Internal listen port (keep in sync with container port)." Type="Variable" Display="advanced" Required="false" Mask="false">5000</Config>
+  <Config Name="CONFIDENCE_THRESHOLD" Target="CONFIDENCE_THRESHOLD" Default="0.5" Mode="" Description="Default confidence threshold (0.0 - 1.0)." Type="Variable" Display="always" Required="false" Mask="false">0.5</Config>
+  <Config Name="API_KEY" Target="API_KEY" Default="" Mode="" Description="Optional. If set, the plugin must send this as X-Api-Key." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="CUSTOM_WORDS" Target="CUSTOM_WORDS" Default="" Mode="" Description="Optional extra words (comma or newline separated). The plugin normally sends its own per-user word list." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>
